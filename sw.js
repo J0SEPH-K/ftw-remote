@@ -1,5 +1,5 @@
 // fuxx 원격: keeps the app shell on the phone so the icon opens even while a PC is unreachable. Never caches the API.
-const CACHE = 'ftw-remote-v2';
+const CACHE = 'ftw-remote-v3';
 const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));
