@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="fuxx 원격">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>fuxx 원격</title>
+<style>
+  :root { --bg:#0d0f14; --panel:#161a22; --panel2:#1f2430; --text:#e8eaf0; --dim:#8a92a6; --gold:#e6b84a; --red:#e5534b; --green:#3fb950; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font: 14px/1.4 system-ui, -apple-system, "Malgun Gothic", sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overscroll-behavior: none; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 10px; min-height:44px; }
+  header img { width:26px; height:26px; border-radius:7px; }
+  header .ttl { flex:1; font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  header button { flex:none; min-width:0; height:32px; padding:0 12px; font-size:13px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); flex:none; display:inline-block; }
+  .dot.run { background:var(--green); } .dot.stop { background:var(--gold); } .dot.off { background:var(--red); }
+  .hidden { display:none !important; }
+  /* list */
+  #list { padding:4px 10px 20px; }
+  .pc { display:flex; align-items:center; gap:10px; background:var(--panel); border-radius:12px; padding:12px; margin-bottom:8px; }
+  .pc .main { flex:1; min-width:0; }
+  .pc .nm { font-size:16px; font-weight:600; }
+  .pc .sub { font-size:12.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pc button { flex:none; min-width:0; width:38px; height:38px; padding:0; font-size:15px; }
+  .empty { color:var(--dim); text-align:center; padding:30px 16px; line-height:1.7; }
+  .hint { color:var(--dim); font-size:12.5px; padding:4px 14px 14px; line-height:1.6; }
+  /* pc view */
+  #screenWrap { position:relative; background:#000; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #screen { display:block; width:100%; aspect-ratio: 4 / 3; object-fit:fill; pointer-events:none; }
+  #aim { position:absolute; width:0; height:0; pointer-events:none; }
+  #aim::before, #aim::after { content:''; position:absolute; background:var(--gold); box-shadow:0 0 2px #000; }
+  #aim::before { left:-14px; top:-1px; width:28px; height:2px; }
+  #aim::after { left:-1px; top:-14px; width:2px; height:28px; }
+  #aim i { position:absolute; left:-9px; top:-9px; width:18px; height:18px; border:2px solid var(--gold); border-radius:50%; }
+  #loupe { position:absolute; width:130px; height:130px; border:2px solid var(--gold); border-radius:12px; background:#000; pointer-events:none; }
+  #stat { position:absolute; right:6px; top:6px; font-size:11px; color:#fff; background:rgba(0,0,0,.55); padding:1px 6px; border-radius:8px; pointer-events:none; }
+  #huntBar { position:absolute; left:0; right:0; bottom:0; background:rgba(20,60,30,.85); color:#9ff0ab; font-size:12.5px; text-align:center; padding:3px; pointer-events:none; }
+  .row { display:flex; gap:6px; padding:6px 10px; flex-wrap:nowrap; }
+  button { flex:1; min-width:44px; height:44px; border:0; border-radius:10px; background:var(--panel2); color:var(--text); font-size:15px; font-family:inherit; }
+  button:active { filter:brightness(1.4); }
+  button:disabled { opacity:.35; }
+  button.go { background:#1d3b26; color:#7ee08f; } button.stop { background:#3b1d1d; color:#ff8a84; }
+  button.on { background:var(--gold); color:#1a1408; }
+  button.click { flex:2; background:#3a2f12; color:var(--gold); font-weight:700; font-size:16px; }
+  button.nudge { flex:none; width:44px; }
+  select, input { height:44px; border-radius:10px; border:0; background:var(--panel2); color:var(--text); padding:0 10px; font-size:15px; font-family:inherit; }
+  input { flex:1; min-width:0; }
+  #aimInfo { font-size:12px; color:var(--dim); padding:0 12px; min-height:16px; }
+  #events { margin:6px 10px 14px; background:var(--panel); border-radius:10px; padding:8px 10px; max-height:30vh; overflow:auto; font-size:12.5px; }
+  #events div { padding:2px 0; border-bottom:1px solid #20252f; } #events .t { color:var(--dim); margin-right:6px; }
+  #toast { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000d; padding:8px 14px; border-radius:10px; font-size:13px; opacity:0; transition:opacity .3s; pointer-events:none; max-width:90vw; text-align:center; z-index:9; }
+</style>
+</head>
+<body>
+  <header>
+    <button id="bBack" class="hidden">‹ 목록</button>
+    <img src="icon-192.png" alt="">
+    <span class="ttl" id="ttl">fuxx 원격</span>
+    <button id="bInstall" class="hidden">앱 설치</button>
+  </header>
+
+  <div id="list">
+    <div id="pcs"></div>
+    <div id="empty" class="empty hidden">아직 등록된 PC가 없어요.<br>PC 프로그램에서 휴대폰 원격을 켜면 디스코드로 링크가 와요.<br>링크를 한 번 누르면 이 목록에 PC가 추가돼요.</div>
+    <div class="hint" id="iosHint"></div>
+  </div>
+
+  <div id="pcView" class="hidden">
+    <div id="screenWrap">
+      <img id="screen" alt="">
+      <div id="aim" class="hidden"><i></i></div>
+      <canvas id="loupe" class="hidden" width="130" height="130"></canvas>
+      <span id="stat"></span>
+      <div id="huntBar" class="hidden">사냥 중 — 화면 조작과 키는 정지 후에 돼요</div>
+    </div>
+    <div id="aimInfo">화면을 눌러 조준하세요 (누른 채로 움직이면 돋보기)</div>
+    <div class="row">
+      <button class="nudge" data-d="-1,0">◀</button><button class="nudge" data-d="0,-1">▲</button>
+      <button class="nudge" data-d="0,1">▼</button><button class="nudge" data-d="1,0">▶</button>
+      <button id="bMode">좌</button>
+      <button id="bClick" class="click" disabled>클릭</button>
+    </div>
+    <div class="row">
+      <button id="bStart" class="go">▶ 시작</button>
+      <button id="bStop" class="stop">■ 정지</button>
+    </div>
+    <div class="row">
+      <button data-k="key_f">F</button><button data-k="key_m">M</button><button data-k="key_i">I</button>
+      <button data-k="key_b">B</button><button data-k="key_enter">Enter</button>
+    </div>
+    <div class="row">
+      <select id="chatKind">
+        <option value="w1">귓말1</option><option value="w2">귓말2</option><option value="w3">귓말3</option>
+        <option value="w4">귓말4</option><option value="w5">귓말5</option>
+        <option value="normal">일반</option><option value="sangdan">상단</option>
+      </select>
+      <input id="chatText" type="text" maxlength="120" placeholder="보낼 말">
+      <button id="bSend" style="flex:none;width:64px">보내기</button>
+    </div>
+    <div id="events"></div>
+  </div>
+  <div id="toast"></div>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const REF_W = 1024, REF_H = 768;
+
+  // ---- PC list, kept only on this phone ------------------------------------------------------------
+  // A link from a PC looks like  <app>#pc=<id>&n=<name>&u=<tunnel>&k=<key>  (the part after # never leaves the phone).
+  function loadPcs() { try { const v = JSON.parse(localStorage.getItem('ftwPcs') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+  function savePcs() { localStorage.setItem('ftwPcs', JSON.stringify(pcs)); }
+  let pcs = loadPcs();
+  function upsert(p) {
+    const i = pcs.findIndex(x => x.id === p.id);
+    if (i >= 0) pcs[i] = Object.assign(pcs[i], p); else pcs.push(p);
+    savePcs();
+    return p.id;
+  }
+  let openId = null;
+  function takeLink() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const k = h.get('k');
+    if (!k || !/^[A-Za-z0-9_\-]{16,}$/.test(k)) return null;
+    let u = h.get('u') || location.origin;
+    try { u = new URL(u).origin; } catch (e) { return null; }
+    if (!/^https:\/\//.test(u) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(u)) return null;
+    const id = (h.get('pc') || '').replace(/[^a-z0-9]/g, '').slice(0, 16) || ('u-' + u);
+    const name = (h.get('n') || '').slice(0, 24);
+    const old = pcs.find(x => x.id === id);
+    upsert({ id, base: u, key: k, name: name || (old && old.name) || 'PC' });
+    history.replaceState(null, '', location.pathname + location.search);
+    toast((name || 'PC') + (old ? ' 주소를 갱신했어요' : ' 추가했어요'));
+    return id;
+  }
+  const linkedAtStart = takeLink();
+
+  function toast(t) { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.opacity = 0, 2200); }
+  async function call(pc, path, opt, timeoutMs) {
+    const ctl = new AbortController();
+    const to = setTimeout(() => ctl.abort(), timeoutMs || 8000);
+    try {
+      const r = await fetch(pc.base + '/' + path, Object.assign({ cache: 'no-store', signal: ctl.signal, mode: 'cors',
+        headers: { 'x-key': pc.key, 'content-type': 'application/json' } }, opt || {}));
+      if (r.status === 401) throw new Error('key');
+      if (r.status === 429) throw new Error('locked');
+      return r;
+    } finally { clearTimeout(to); }
+  }
+  function label(pc) { return pc.local || pc.name || 'PC'; }
+
+  // ---- list view -------------------------------------------------------------------------------------
+  const live = {};   // id -> last status or error
+  function renderList() {
+    const box = $('pcs'); box.innerHTML = '';
+    $('empty').classList.toggle('hidden', pcs.length > 0);
+    for (const pc of pcs) {
+      const st = live[pc.id];
+      const d = document.createElement('div'); d.className = 'pc';
+      d.innerHTML = '<span class="dot"></span><div class="main"><div class="nm"></div><div class="sub"></div></div><button title="이름">✎</button><button title="삭제">🗑</button>';
+      const dot = d.children[0], nm = d.querySelector('.nm'), sub = d.querySelector('.sub');
+      nm.textContent = label(pc);
+      if (!st) { sub.textContent = '확인 중…'; }
+      else if (st.err) { dot.classList.add('off'); sub.textContent = st.err === 'key' ? '열쇠가 맞지 않음 — PC에서 온 새 링크를 누르세요' : '연결 안 됨 — PC가 꺼졌거나 주소가 바뀜 (디스코드 새 링크)'; }
+      else { dot.classList.add(st.running ? 'run' : 'stop'); sub.textContent = (st.running ? '사냥 중' : '정지') + ' · 전투 ' + st.battles + '회' + (st.scene ? ' · ' + st.scene : ''); }
+      d.querySelector('.main').onclick = () => openPc(pc.id);
+      dot.onclick = () => openPc(pc.id);
+      d.querySelectorAll('button')[0].onclick = () => { const n = prompt('이 휴대폰에서 보일 이름', label(pc)); if (n !== null) { pc.local = n.trim().slice(0, 24) || ''; savePcs(); renderList(); } };
+      d.querySelectorAll('button')[1].onclick = () => { if (confirm(label(pc) + ' 를 목록에서 지울까요? (다시 추가하려면 디스코드 링크)')) { pcs = pcs.filter(x => x !== pc); savePcs(); renderList(); } };
+      box.appendChild(d);
+    }
+  }
+  async function pollList() {
+    if (openId === null && !document.hidden) {
+      await Promise.all(pcs.map(async pc => {
+        try {
+          const s = await (await call(pc, 'api/status?since=999999999', null, 7000)).json();
+          live[pc.id] = s;
+          if (s.name && s.name !== pc.name) { pc.name = s.name; savePcs(); }
+        } catch (e) { live[pc.id] = { err: e.message === 'key' ? 'key' : 'off' }; }
+      }));
+      renderList();
+    }
+    setTimeout(pollList, 4000);
+  }
+
+  // ---- pc view ---------------------------------------------------------------------------------------
+  let cur = null, running = false, lastSeq = 0, aim = null, right = false, gen = 0;
+  function show(view) {
+    $('list').classList.toggle('hidden', view !== 'list');
+    $('pcView').classList.toggle('hidden', view !== 'pc');
+    $('bBack').classList.toggle('hidden', view !== 'pc');
+  }
+  function openPc(id) {
+    cur = pcs.find(x => x.id === id); if (!cur) return;
+    openId = id; gen++; lastSeq = 0; aim = null; running = false;
+    $('events').innerHTML = ''; $('screen').removeAttribute('src'); $('stat').textContent = '연결 중…';
+    $('ttl').textContent = label(cur);
+    drawAim(); show('pc');
+    history.pushState({ pc: id }, '');
+    pollPc(gen); streamLoop(gen);
+  }
+  function closePc() { gen++; openId = null; cur = null; $('ttl').textContent = 'fuxx 원격'; show('list'); renderList(); }
+  $('bBack').onclick = () => history.back();
+  window.addEventListener('popstate', () => { if (openId !== null) closePc(); });
+
+  const ROUTINE = [/^\[게이트\]/, /^몹 클릭/, /^색적 결과/, /^더미몹/, /^전투 진입/, /^전투 \d+회/, /^배경 유사도/, /^전투 대기중/, /^\d+부대 /,
+    /^소환 기준/, /^\d+방향 자동 팬/, /^첫 프레임/, /모델 로드 완료$/, /^boss 모델/, /^전면 전환/, /^채팅 /, /^\[고트\]/, /^\[링크\]/,
+    /^\[recover\]/, /^정지 증거/, /^\[포만감\] .*(타락죽|채움)/, /^조철 (진단|패킷|라운드|메모리|실패 회차|첫 마패|시드|감지|정답|클릭|집계|답 \d|마패|정착|스트림|전체해독)/,
+    /^자방문 (\d|기록|감지|갱신|인식)/, /^\[용병\] 부활 후 남은 사망 슬롯: 없음/, /^\[휴대폰\]/, /^\[원격\]/, /^\[코드업데이트\]/];
+  function routine(e) {
+    if (e.kind === 'scene' || e.kind === 'clear') return true;   // whispers do show on the phone
+    const t = (e.text || '').replace(/^\[[^\]]*\] (?=조철|자방문)/, '');
+    if (e.kind === 'trigger' && /^감지: (B모드|T밴|친구 요청|지도 열림|조철 출현|자방문 출현)/.test(t)) return true;
+    return ROUTINE.some(r => r.test(t));
+  }
+  function setRunning(v) {
+    running = v;
+    $('huntBar').classList.toggle('hidden', !running);
+    $('bClick').disabled = running || !aim;
+    for (const b of document.querySelectorAll('[data-k], .nudge')) b.disabled = running;
+  }
+  async function pollPc(g) {
+    if (g !== gen) return;
+    try {
+      const s = await (await call(cur, 'api/status?since=' + lastSeq)).json();
+      if (g !== gen) return;
+      setRunning(!!s.running);
+      if (s.name && s.name !== cur.name) { cur.name = s.name; savePcs(); $('ttl').textContent = label(cur); }
+      const box = $('events');
+      for (const e of s.events || []) {
+        lastSeq = Math.max(lastSeq, e.seq || 0);
+        if (routine(e)) continue;
+        const d = document.createElement('div');
+        d.innerHTML = '<span class="t"></span><span></span>';
+        d.children[0].textContent = e.time; d.children[1].textContent = e.text;
+        box.prepend(d);
+      }
+      while (box.childElementCount > 80) box.removeChild(box.lastChild);
+    } catch (e) {
+      if (g !== gen) return;
+      $('stat').textContent = e.message === 'key' ? '열쇠가 맞지 않음' : e.message === 'locked' ? '잠시 잠금 — 10분 뒤' : '연결 끊김 — 다시 시도 중';
+    }
+    setTimeout(() => pollPc(g), 1500);
+  }
+
+  // Screen: one long response carrying [4-byte length][jpeg] frames (0 = keep-alive); single frames as a fallback.
+  let frameUrl = null, frames = 0, bytes = 0, statT = performance.now();
+  function showJpeg(buf) {
+    const u = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
+    const img = $('screen');
+    img.onload = () => { if (frameUrl && frameUrl !== u) URL.revokeObjectURL(frameUrl); frameUrl = u; if (loupeOn) drawLoupe(); };
+    img.src = u;
+    frames++; bytes += buf.byteLength;
+    const now = performance.now();
+    if (now - statT > 1000) {
+      $('stat').textContent = (frames * 1000 / (now - statT)).toFixed(1) + '장/초 · ' + Math.round(bytes / (now - statT)) + 'KB/s';
+      frames = 0; bytes = 0; statT = now;
+    }
+  }
+  function wantWidth() { return Math.min(1024, Math.max(480, Math.round(($('screenWrap').clientWidth || 400) * Math.min(2, window.devicePixelRatio || 1)))); }
+  async function streamOnce(g) {
+    const ctl = new AbortController();
+    const r = await fetch(cur.base + '/api/stream?w=' + wantWidth() + '&fps=8', { cache: 'no-store', signal: ctl.signal, mode: 'cors', headers: { 'x-key': cur.key } });
+    if (!r.ok || !r.body) throw new Error(r.status === 401 ? 'key' : 'nostream');
+    const rd = r.body.getReader();
+    let buf = new Uint8Array(0), got = 0;
+    const t0 = performance.now();
+    while (true) {
+      if (g !== gen || document.hidden) { ctl.abort(); return got; }
+      if (!got && performance.now() - t0 > 8000) { ctl.abort(); throw new Error('buffered'); }
+      const { value, done } = await rd.read();
+      if (done) return got;
+      const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+      let off = 0;
+      while (buf.length - off >= 4) {
+        const n = new DataView(buf.buffer, buf.byteOffset + off, 4).getUint32(0);
+        if (n > 4000000) throw new Error('bad');
+        if (buf.length - off - 4 < n) break;
+        if (n > 0) { showJpeg(buf.slice(off + 4, off + 4 + n)); got++; }
+        off += 4 + n;
+      }
+      if (off) buf = buf.slice(off);
+    }
+  }
+  async function pollFrames(g, untilMs) {
+    // fallback: keep two single-frame requests in flight so a slow round trip does not halve the rate
+    const end = performance.now() + untilMs;
+    async function one() {
+      while (g === gen && performance.now() < end && !document.hidden) {
+        try { const r = await call(cur, 'api/frame?w=' + wantWidth() + '&q=55'); if (r.ok) showJpeg(await r.arrayBuffer()); }
+        catch (e) { await new Promise(res => setTimeout(res, 800)); }
+      }
+    }
+    await Promise.all([one(), new Promise(res => setTimeout(res, 120)).then(one)]);
+  }
+  async function streamLoop(g) {
+    let fails = 0;
+    while (g === gen) {
+      if (document.hidden) { await new Promise(res => setTimeout(res, 800)); continue; }
+      try { await streamOnce(g); fails = 0; }
+      catch (e) {
+        if (g !== gen) return;
+        if (e.message === 'key') { $('stat').textContent = '열쇠가 맞지 않음'; await new Promise(res => setTimeout(res, 5000)); continue; }
+        fails++;
+        if (fails >= 2) { await pollFrames(g, 20000); fails = 0; continue; }
+        await new Promise(res => setTimeout(res, 700));
+      }
+    }
+  }
+
+  // ---- aim, loupe, click -----------------------------------------------------------------------------
+  let loupeOn = false;
+  function rect() { return $('screen').getBoundingClientRect(); }
+  function drawAim() {
+    const el = $('aim');
+    if (!aim) { el.classList.add('hidden'); $('aimInfo').textContent = '화면을 눌러 조준하세요 (누른 채로 움직이면 돋보기)'; $('bClick').disabled = true; return; }
+    const r = rect();
+    el.style.left = (aim.x / REF_W * r.width) + 'px'; el.style.top = (aim.y / REF_H * r.height) + 'px';
+    el.classList.remove('hidden');
+    $('aimInfo').textContent = '조준 ' + aim.x + ', ' + aim.y + ' — 맞으면 "클릭"';
+    $('bClick').disabled = running;
+  }
+  function drawLoupe() {
+    const img = $('screen'), c = $('loupe'), ctx = c.getContext('2d');
+    if (!aim || !img.naturalWidth) return;
+    const sx = img.naturalWidth / REF_W, half = 22;          // 44x44 reference px, about 3x
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, (aim.x - half) * sx, (aim.y - half) * sx, 2 * half * sx, 2 * half * sx, 0, 0, c.width, c.height);
+    ctx.strokeStyle = '#e6b84a'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(c.width / 2, 0); ctx.lineTo(c.width / 2, c.height); ctx.moveTo(0, c.height / 2); ctx.lineTo(c.width, c.height / 2); ctx.stroke();
+    const r = rect(), px = aim.x / REF_W * r.width, py = aim.y / REF_H * r.height;
+    c.style.left = (px < r.width / 2 ? r.width - c.width - 8 : 8) + 'px';
+    c.style.top = (py < r.height / 2 ? r.height - c.height - 8 : 8) + 'px';
+  }
+  function setAimFromEvent(ev) {
+    const r = rect();
+    const x = Math.round((ev.clientX - r.left) / r.width * REF_W), y = Math.round((ev.clientY - r.top) / r.height * REF_H);
+    aim = { x: Math.max(0, Math.min(REF_W - 1, x)), y: Math.max(0, Math.min(REF_H - 1, y)) };
+    drawAim(); if (loupeOn) drawLoupe();
+  }
+  const wrap = $('screenWrap');
+  wrap.addEventListener('pointerdown', ev => { ev.preventDefault(); wrap.setPointerCapture(ev.pointerId); loupeOn = true; $('loupe').classList.remove('hidden'); setAimFromEvent(ev); });
+  wrap.addEventListener('pointermove', ev => { if (loupeOn) setAimFromEvent(ev); });
+  const endPress = () => { loupeOn = false; $('loupe').classList.add('hidden'); };
+  wrap.addEventListener('pointerup', endPress); wrap.addEventListener('pointercancel', endPress);
+  window.addEventListener('resize', drawAim);
+  for (const b of document.querySelectorAll('.nudge')) {
+    let t = null;
+    const step = () => {
+      if (!aim) return;
+      const [dx, dy] = b.dataset.d.split(',').map(Number);
+      aim = { x: Math.max(0, Math.min(REF_W - 1, aim.x + dx * 2)), y: Math.max(0, Math.min(REF_H - 1, aim.y + dy * 2)) };
+      drawAim(); loupeOn = true; $('loupe').classList.remove('hidden'); drawLoupe();
+    };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); step(); t = setInterval(step, 90); });
+    const stop = () => { clearInterval(t); t = null; setTimeout(() => { if (!t) endPress(); }, 600); };
+    b.addEventListener('pointerup', stop); b.addEventListener('pointerleave', stop); b.addEventListener('pointercancel', stop);
+  }
+  $('bMode').onclick = () => { right = !right; $('bMode').textContent = right ? '우' : '좌'; $('bMode').classList.toggle('on', right); $('bClick').textContent = right ? '우클릭' : '클릭'; };
+
+  async function cmd(c, arg) {
+    if (!cur) return;
+    try {
+      const r = await (await call(cur, 'api/cmd', { method: 'POST', body: JSON.stringify({ cmd: c, arg: arg || '' }) })).json();
+      toast(r && r.ok === false ? (r.msg || '실패') : '보냄');
+      return r;
+    } catch (e) { toast(e.message === 'key' ? '열쇠가 맞지 않음' : '연결 끊김'); }
+  }
+  $('bClick').onclick = () => {
+    if (!aim) return;
+    if (running) { toast('사냥 중에는 클릭이 막혀 있어요 — 먼저 정지'); return; }
+    if (navigator.vibrate) navigator.vibrate(15);
+    cmd(right ? 'click_r' : 'click_l', aim.x + ',' + aim.y);
+  };
+  $('bStart').onclick = () => cmd('start');
+  $('bStop').onclick = () => { if (confirm(label(cur) + ' 정지할까요?')) cmd('stop'); };
+  for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => running ? toast('사냥 중에는 키 입력이 막혀 있어요') : cmd(b.dataset.k);
+  $('bSend').onclick = async () => {
+    const t = $('chatText').value.trim(); if (!t) return;
+    const k = $('chatKind').value;
+    const r = k.startsWith('w') ? await cmd('whisper', k.slice(1) + '|' + t) : await cmd(k === 'normal' ? 'chat_normal' : 'chat_sangdan', t);
+    if (r && r.ok) $('chatText').value = '';
+  };
+
+  // ---- install ---------------------------------------------------------------------------------------
+  let installEv = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; $('bInstall').classList.remove('hidden'); });
+  $('bInstall').onclick = async () => { if (!installEv) return; installEv.prompt(); await installEv.userChoice; installEv = null; $('bInstall').classList.add('hidden'); };
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!standalone && /iphone|ipad/i.test(navigator.userAgent)) $('iosHint').textContent = '아이폰: 사파리 아래 공유 버튼 → "홈 화면에 추가"로 앱처럼 쓸 수 있어요.';
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  renderList(); show('list'); pollList();
+  if (linkedAtStart) openPc(linkedAtStart);
+  // a link tapped while the app is already open only changes the #part: take it without a reload
+  window.addEventListener('hashchange', () => { const id = takeLink(); if (id) { if (openId !== null) closePc(); renderList(); openPc(id); } });
+})();
+</script>
+</body>
+</html>
