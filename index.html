@@ -27,6 +27,11 @@
   .hidden { display:none !important; }
   /* list */
   #list { padding:4px 10px 20px; }
+  .tools { display:flex; gap:8px; margin:6px 0 10px; }
+  #addBox { background:var(--panel); border-radius:12px; padding:10px; margin-bottom:10px; }
+  #addBox textarea { width:100%; box-sizing:border-box; height:84px; border:0; border-radius:10px; background:var(--panel2); color:var(--text); padding:8px; font-size:13px; font-family:inherit; resize:none; }
+  #addBox .row { display:flex; gap:8px; margin-top:8px; }
+  #addBox .msg { font-size:12.5px; color:var(--dim); line-height:1.6; margin-bottom:6px; }
   .pc { display:flex; align-items:center; gap:10px; background:var(--panel); border-radius:12px; padding:12px; margin-bottom:8px; }
   .pc .main { flex:1; min-width:0; }
   .pc .nm { font-size:16px; font-weight:600; }
@@ -70,8 +75,14 @@
   </header>
 
   <div id="list">
+    <div class="tools"><button id="bAdd">＋ PC 추가</button><button id="bExport">📋 다른 앱으로 옮기기</button></div>
+    <div id="addBox" class="hidden">
+      <div class="msg" id="addMsg"></div>
+      <textarea id="addText" placeholder="디스코드 링크(여러 개도 됨) 또는 옮기기 코드를 붙여넣으세요" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <div class="row"><button id="bPaste">붙여넣기</button><button id="bAddGo" class="go">추가</button><button id="bAddX">닫기</button></div>
+    </div>
     <div id="pcs"></div>
-    <div id="empty" class="empty hidden">아직 등록된 PC가 없어요.<br>PC 프로그램에서 휴대폰 원격을 켜면 디스코드로 링크가 와요.<br>링크를 한 번 누르면 이 목록에 PC가 추가돼요.</div>
+    <div id="empty" class="empty hidden">아직 등록된 PC가 없어요.<br>디스코드에 온 링크를 길게 눌러 <b>복사</b>한 뒤<br>위의 <b>＋ PC 추가</b>에 붙여넣으세요.<br>(PC 3대면 링크 3개를 한 번에 붙여넣어도 돼요)</div>
     <div class="hint" id="iosHint"></div>
   </div>
 
@@ -121,6 +132,7 @@
   function loadPcs() { try { const v = JSON.parse(localStorage.getItem('ftwPcs') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
   function savePcs() { localStorage.setItem('ftwPcs', JSON.stringify(pcs)); }
   let pcs = loadPcs();
+  let gone = {}; try { gone = JSON.parse(localStorage.getItem('ftwGone') || '{}') || {}; } catch (e) {}
   function upsert(p) {
     const i = pcs.findIndex(x => x.id === p.id);
     if (i >= 0) pcs[i] = Object.assign(pcs[i], p); else pcs.push(p);
@@ -128,20 +140,64 @@
     return p.id;
   }
   let openId = null;
+  function cleanPc(id, base, key, name) {
+    if (!key || !/^[A-Za-z0-9_\-]{16,}$/.test(key)) return null;
+    try { base = new URL(base).origin; } catch (e) { return null; }
+    if (!/^https:\/\//.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(base)) return null;
+    id = String(id || '').replace(/[^a-z0-9]/g, '').slice(0, 16) || ('u-' + base);
+    return { id, base, key, name: String(name || '').slice(0, 24) };
+  }
+  function parseHash(hash) {          // '#pc=..&n=..&u=..&k=..' -> one PC
+    const h = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+    return cleanPc(h.get('pc'), h.get('u') || location.origin, h.get('k'), h.get('n'));
+  }
+  function b64e(str) { const b = new TextEncoder().encode(str); let t = ''; b.forEach(c => t += String.fromCharCode(c)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function b64d(t) { t = t.replace(/-/g, '+').replace(/_/g, '/'); const r = atob(t + '==='.slice((t.length + 3) % 4)); return new TextDecoder().decode(Uint8Array.from(r, c => c.charCodeAt(0))); }
+  function packAll() {
+    return b64e(JSON.stringify({ v: 1, p: pcs.map(x => [x.id, x.base, x.key, x.name || '', x.local || '', x.t || 0]) }));
+  }
+  function unpackAll(code) {          // transfer code -> PCs (with their last-update time)
+    try {
+      const d = JSON.parse(b64d(code));
+      if (!d || d.v !== 1 || !Array.isArray(d.p)) return [];
+      return d.p.slice(0, 20).map(a => { const q = Array.isArray(a) && cleanPc(a[0], a[1], a[2], a[3]); if (q) { q.local = String(a[4] || '').slice(0, 24); q.t = +a[5] || 0; } return q; }).filter(Boolean);
+    } catch (e) { return []; }
+  }
+  // A transfer code never overwrites newer data: the home-screen icon may carry an old code forever.
+  function merge(list, fromCode) {
+    let added = 0, updated = 0, last = null;
+    for (const q of list) {
+      const old = pcs.find(x => x.id === q.id);
+      if (fromCode && old && (old.t || 0) >= (q.t || 0)) continue;
+      if (fromCode && !old && (gone[q.id] || 0) >= (q.t || 0)) continue;   // deleted on this phone after the code was made
+      if (!fromCode) q.t = Date.now();
+      if (!q.name && old) q.name = old.name;
+      if (!q.name) q.name = 'PC';
+      if (fromCode && !q.local) delete q.local;
+      upsert(q); old ? updated++ : added++; last = q.id;
+    }
+    return { added, updated, last };
+  }
+  function importText(text) {          // pasted text: any number of PC links and/or transfer codes
+    text = String(text || '');
+    const one = [], codes = [];
+    for (const m of text.matchAll(/#([^\s#<>"']+)/g)) {
+      const frag = m[1];
+      const all = /(?:^|&)all=([A-Za-z0-9_\-]+)/.exec(frag);
+      if (all) codes.push(all[1]); else { const q = parseHash(frag); if (q) one.push(q); }
+    }
+    for (const m of text.matchAll(/FTW1:([A-Za-z0-9_\-]+)/g)) codes.push(m[1]);
+    const a = merge(one, false);
+    const b = merge(codes.flatMap(unpackAll), true);
+    return { added: a.added + b.added, updated: a.updated + b.updated, last: a.last || b.last, found: one.length + codes.length };
+  }
   function takeLink() {
-    const h = new URLSearchParams(location.hash.slice(1));
-    const k = h.get('k');
-    if (!k || !/^[A-Za-z0-9_\-]{16,}$/.test(k)) return null;
-    let u = h.get('u') || location.origin;
-    try { u = new URL(u).origin; } catch (e) { return null; }
-    if (!/^https:\/\//.test(u) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(u)) return null;
-    const id = (h.get('pc') || '').replace(/[^a-z0-9]/g, '').slice(0, 16) || ('u-' + u);
-    const name = (h.get('n') || '').slice(0, 24);
-    const old = pcs.find(x => x.id === id);
-    upsert({ id, base: u, key: k, name: name || (old && old.name) || 'PC' });
+    if (!location.hash || location.hash.length < 4) return null;
+    const h = location.hash;
+    const r = importText(h);
     history.replaceState(null, '', location.pathname + location.search);
-    toast((name || 'PC') + (old ? ' 주소를 갱신했어요' : ' 추가했어요'));
-    return id;
+    if (r.added || r.updated) toast(r.added ? 'PC ' + r.added + '대 추가했어요' : 'PC 주소를 갱신했어요');
+    return /(?:^|[#&])all=/.test(h) ? null : r.last;
   }
   const linkedAtStart = takeLink();
 
@@ -176,7 +232,7 @@
       d.querySelector('.main').onclick = () => openPc(pc.id);
       dot.onclick = () => openPc(pc.id);
       d.querySelectorAll('button')[0].onclick = () => { const n = prompt('이 휴대폰에서 보일 이름', label(pc)); if (n !== null) { pc.local = n.trim().slice(0, 24) || ''; savePcs(); renderList(); } };
-      d.querySelectorAll('button')[1].onclick = () => { if (confirm(label(pc) + ' 를 목록에서 지울까요? (다시 추가하려면 디스코드 링크)')) { pcs = pcs.filter(x => x !== pc); savePcs(); renderList(); } };
+      d.querySelectorAll('button')[1].onclick = () => { if (confirm(label(pc) + ' 를 목록에서 지울까요? (다시 추가하려면 디스코드 링크)')) { pcs = pcs.filter(x => x !== pc); gone[pc.id] = Date.now(); localStorage.setItem('ftwGone', JSON.stringify(gone)); savePcs(); renderList(); iosCarry(); } };
       box.appendChild(d);
     }
   }
@@ -399,13 +455,58 @@
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; $('bInstall').classList.remove('hidden'); });
   $('bInstall').onclick = async () => { if (!installEv) return; installEv.prompt(); await installEv.userChoice; installEv = null; $('bInstall').classList.add('hidden'); };
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  if (!standalone && /iphone|ipad/i.test(navigator.userAgent)) $('iosHint').textContent = '아이폰: 사파리 아래 공유 버튼 → "홈 화면에 추가"로 앱처럼 쓸 수 있어요.';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function iosCarry() {
+    // iPhone: the home-screen app does NOT share storage with Safari (or Discord's browser). Put the PC list into
+    // the start address so "홈 화면에 추가" from this page brings it along. Stays on the phone (after '#').
+    if (standalone || !ios) return;
+    if (!pcs.length) { $('iosHint').textContent = '아이폰: 사파리 아래 공유 버튼 → "홈 화면에 추가"로 앱처럼 쓸 수 있어요.'; return; }
+    const start = location.origin + location.pathname + '#all=' + packAll();
+    const man = { name: 'fuxx the world 원격', short_name: 'fuxx 원격', start_url: start, scope: location.origin + location.pathname,
+      display: 'standalone', background_color: '#0d0f14', theme_color: '#0d0f14',
+      icons: [{ src: new URL('icon-192.png', location.href).href, sizes: '192x192', type: 'image/png' },
+              { src: new URL('icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }] };
+    const l = document.querySelector('link[rel=manifest]');
+    if (l) l.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(man));
+    history.replaceState(null, '', start);
+    $('iosHint').innerHTML = '아이폰: 지금 이 화면에서 공유 버튼 → <b>홈 화면에 추가</b>를 하면 PC ' + pcs.length + '대가 같이 들어가요.<br>이미 추가한 아이콘에 PC가 없으면 위의 <b>📋 다른 앱으로 옮기기</b> → 홈 화면 앱의 <b>＋ PC 추가</b>에 붙여넣으세요.';
+  }
+
+  // ---- add / transfer --------------------------------------------------------------------------------
+  function openAdd(msg, text) {
+    $('addMsg').innerHTML = msg || '디스코드 링크를 길게 눌러 복사 → <b>붙여넣기</b> → <b>추가</b>. PC 여러 대의 링크를 한 번에 넣어도 돼요.';
+    $('addText').value = text || '';
+    $('addBox').classList.remove('hidden');
+  }
+  $('bAdd').onclick = () => openAdd();
+  $('bAddX').onclick = () => $('addBox').classList.add('hidden');
+  $('bPaste').onclick = async () => {
+    try { const t = await navigator.clipboard.readText(); if (t) $('addText').value = t; else toast('복사된 내용이 없어요'); }
+    catch (e) { $('addText').focus(); toast('칸을 길게 눌러 붙여넣기 하세요'); }
+  };
+  $('bAddGo').onclick = () => {
+    const r = importText($('addText').value);
+    if (!r.found) { toast('링크를 찾지 못했어요 — 디스코드 링크 전체를 붙여넣으세요'); return; }
+    if (!r.added && !r.updated) { toast('이미 최신이에요'); }
+    else toast((r.added ? 'PC ' + r.added + '대 추가' : '') + (r.added && r.updated ? ', ' : '') + (r.updated ? r.updated + '대 갱신' : '') + '했어요');
+    $('addBox').classList.add('hidden'); $('addText').value = '';
+    renderList(); iosCarry();
+  };
+  $('bExport').onclick = async () => {
+    if (!pcs.length) { toast('옮길 PC가 없어요'); return; }
+    const code = 'FTW1:' + packAll();
+    let copied = false;
+    try { await navigator.clipboard.writeText(code); copied = true; } catch (e) {}
+    openAdd((copied ? '<b>복사했어요.</b> ' : '아래 글을 길게 눌러 전체 복사하세요. ')
+      + '홈 화면의 fuxx 원격 앱을 열고 <b>＋ PC 추가</b> → <b>붙여넣기</b> → <b>추가</b>.<br>이 코드에는 PC 열쇠가 들어 있어요. 남에게 보내지 마세요.', code);
+  };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+  iosCarry();
   renderList(); show('list'); pollList();
   if (linkedAtStart) openPc(linkedAtStart);
   // a link tapped while the app is already open only changes the #part: take it without a reload
-  window.addEventListener('hashchange', () => { const id = takeLink(); if (id) { if (openId !== null) closePc(); renderList(); openPc(id); } });
+  window.addEventListener('hashchange', () => { const id = takeLink(); renderList(); iosCarry(); if (id) { if (openId !== null) closePc(); openPc(id); } });
 })();
 </script>
 </body>
